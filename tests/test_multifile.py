@@ -110,3 +110,19 @@ def test_multifile_completions(multifile_setup):
     assert "get_count" in completion_labels  # external function
     assert "counter" in completion_labels  # variable
     assert "increment_counter" not in completion_labels  # internal function not shown in exports
+
+
+def test_moccasin_project_import(moccasin_project):
+    """Test that 'import src.module' resolves in a moccasin project."""
+    tmp_path, main_content = moccasin_project
+
+    doc = Document(
+        uri=f"file://{tmp_path.absolute()}/src/main.vy",
+        source=main_content,
+    )
+
+    ast = AST()
+    diagnostics = ast.build_ast(doc)
+
+    assert diagnostics == []
+    assert "lib" in ast.imports
