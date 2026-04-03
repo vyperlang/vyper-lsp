@@ -115,6 +115,40 @@ def range_fixture(
 
 
 @pytest.fixture
+def moccasin_project(tmp_path):
+    """Set up a moccasin-style project with src/ layout and moccasin.toml."""
+    (tmp_path / "moccasin.toml").write_text('[project]\nsrc = "src"\n')
+
+    src = tmp_path / "src"
+    src.mkdir()
+
+    lib_content = """
+counter: uint256
+
+@internal
+def increment_counter():
+    self.counter += 1
+
+@external
+def get_count() -> uint256:
+    return self.counter
+"""
+    main_content = """
+import src.lib as lib
+
+initializes: lib
+
+@external
+def increment():
+    lib.increment_counter()
+"""
+    (src / "lib.vy").write_text(lib_content)
+    (src / "main.vy").write_text(main_content)
+
+    return tmp_path, main_content
+
+
+@pytest.fixture
 def ast_with_code(request, ast):
     """
     Parameterized fixture that loads code into an AST instance.

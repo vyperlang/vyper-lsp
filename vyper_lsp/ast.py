@@ -1,5 +1,7 @@
 import copy
 import logging
+import tomllib
+from pathlib import Path
 from typing import Optional, List
 from lsprotocol.types import Diagnostic, Position
 from pygls.workspace import Document
@@ -22,6 +24,53 @@ from vyper_lsp.utils import (
 )
 
 logger = logging.getLogger("vyper-lsp")
+
+_MOCCASIN_CONFIG = "moccasin.toml"
+_MAX_PARENT_SEARCH_DEPTH = 20
+
+
+def _find_project_search_paths(doc_path: Path) -> list[str]:
+    """Walk up from doc_path to find moccasin.toml and return search paths.
+
+    Mirrors the search paths moccasin adds when compiling:
+    project root, contracts folder, lib/github, lib/pypi, lib.
+    """
+    current = doc_path
+    for _ in range(_MAX_PARENT_SEARCH_DEPTH):
+        config_file = current / _MOCCASIN_CONFIG
+        if config_file.exists():
+            return _search_paths_from_config(current, config_file)
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    return []
+
+
+def _search_paths_from_config(
+    project_root: Path,
+    config_file: Path,
+) -> list[str]:
+    """Parse moccasin.toml and build the same search paths moccasin uses."""
+    try:
+        with open(config_file, "rb") as f:
+            config = tomllib.load(f)
+    except Exception:
+        return [str(project_root)]
+
+    project = config.get("project", {})
+    contracts_folder = project.get("src", "src")
+    lib_folder = project.get("lib", "lib")
+
+    base_lib = project_root / lib_folder
+    paths = [
+        project_root,
+        project_root / contracts_folder,
+        base_lib / "github",
+        base_lib / "pypi",
+        base_lib,
+    ]
+    return [str(p) for p in paths if p.exists()]
 
 
 pattern_text = r"(.+) will be deprecated in a future release, use (.+) instead\."
@@ -98,7 +147,9 @@ class AST:
         if isinstance(doc, str):
             doc = Document(uri=str(DEFAULT_CONTRACT_PATH), source=doc)
         uri_parent_path = working_directory_for_document(doc)
-        search_paths = get_search_paths([str(uri_parent_path)])
+        base_paths = [str(uri_parent_path)]
+        project_paths = _find_project_search_paths(uri_parent_path)
+        search_paths = get_search_paths(base_paths + project_paths)
         fileinput = document_to_fileinput(doc)
         compiler_data = CompilerData(
             fileinput, input_bundle=FilesystemInputBundle(search_paths)
